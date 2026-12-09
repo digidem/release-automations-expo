@@ -15,7 +15,7 @@
 # - Waits for EAS build to complete, then:
 #   - Creates or updates the GitHub Release with the release notes and the APK downloaded from R2.
 #     If the APK can't be downloaded, the release goes ahead without it and the run ends with a
-#     red X. `build-apk.yml` can attach one afterwards.
+#     red X. Re-run the failed job to attach it.
 #   - Submits the AAB to the Google Play Store production track via `eas submit`, if `submit` is checked
 name: Release Android
 
@@ -183,8 +183,8 @@ jobs:
           APK_URL="https://downloads.comapeo.app/android/release/comapeo-v${VERSION}.apk"
           echo "Downloading APK from $APK_URL"
           if ! curl -fL "$APK_URL" -o "comapeo-v${VERSION}.apk"; then
-            echo "::error::Could not download the APK from $APK_URL. The GitHub Release will be created without it. Run the Build APK workflow to attach one."
-            echo ":warning: The APK could not be downloaded, so the GitHub Release has no APK. Run the Build APK workflow to attach one." >> $GITHUB_STEP_SUMMARY
+            echo "::error::Could not download the APK from $APK_URL. The GitHub Release will be created without it. Re-run the failed job to attach it."
+            echo ":warning: The APK could not be downloaded, so the GitHub Release has no APK. Re-run the failed job to attach it." >> $GITHUB_STEP_SUMMARY
             exit 1
           fi
 
@@ -228,7 +228,7 @@ jobs:
       - name: Report missing APK
         if: steps.apk.outcome == 'failure'
         run: |
-          echo "::error::The GitHub Release has no APK. Run the Build APK workflow to attach one."
+          echo "::error::The GitHub Release has no APK. Re-run the failed job to attach it."
           exit 1
 
   submit:
