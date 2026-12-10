@@ -15,7 +15,7 @@ fi
 echo "✅ Using PR: #$PR_NUMBER"
 
 # Get PR details including comments
-PR_DATA=$(gh pr view "$PR_NUMBER" --comments --json createdAt,comments)
+PR_DATA=$(gh pr view "$PR_NUMBER" --json createdAt,comments)
 
 # Extract commit headlines (aka message headers)
 COMMIT_HEADERS=$(gh pr view "$PR_NUMBER" --json commits --jq '.commits[]
