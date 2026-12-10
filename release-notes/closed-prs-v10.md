@@ -18,3 +18,7 @@ PR #79: Hotfix Release Candidate v9.2
 PR #81: fix: update timeout
 
 PR #82: chore: update release processes
+
+## Closed Prs cherry picked onto RC created on 2026-12-10 08:11:30 EST
+
+PR #84: fix: release notes script finds last build
