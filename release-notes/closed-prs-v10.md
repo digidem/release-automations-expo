@@ -22,3 +22,7 @@ PR #82: chore: update release processes
 ## Closed Prs cherry picked onto RC created on 2026-12-10 08:11:30 EST
 
 PR #84: fix: release notes script finds last build
+
+## Closed Prs cherry picked onto RC created on 2026-12-10 09:28:12 EST
+
+PR #87: fix: check todo steps
