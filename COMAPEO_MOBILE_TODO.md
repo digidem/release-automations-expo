@@ -14,11 +14,11 @@ First round:
 
 Second round, after requested changes. Squash-merge the test PRs into `develop`, so their commit titles end in `(#123)`. The release notes only pick up cherry-picks with a PR number.
 
-- [ ] Start Scheduled Release: opening the RC PR builds Android and iOS, and the PR comment links both
-- [ ] Cherry-pick a merged PR onto `rc/v10.0` and comment `/build-rc`: both platforms build, and the bot adds that PR to the release notes on `rc/v10.0`
-- [ ] Comment `/build-rc` again with nothing new: both platforms build, and the release notes don't change
-- [ ] Merge the RC PR, then run Release Android (submit unchecked): the GitHub Release notes include the cherry-picked PR
-- [ ] Start Hotfix Release `10`: the RC PR opens without starting a build
+- [x] Start Scheduled Release: opening the RC PR builds Android and iOS, and the PR comment links both
+- [x] Cherry-pick a merged PR onto `rc/v10.0` and comment `/build-rc`: both platforms build, and the bot adds that PR to the release notes on `rc/v10.0`
+- [x] Comment `/build-rc` again with nothing new: both platforms build, and the release notes don't change
+- [x] Merge the RC PR, then run Release Android (submit unchecked): the GitHub Release notes include the cherry-picked PR
+- [x] Start Hotfix Release `10`: the RC PR opens without starting a build
 - [ ] Cherry-pick a fix onto `rc/v10.1` and comment `/build-rc`: both platforms build, and the bot adds the fix to the release notes
 - [ ] Merge the hotfix PR, then run Release Android (submit unchecked): the v10.1 GitHub Release notes include the fix
 
