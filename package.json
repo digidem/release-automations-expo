@@ -1,6 +1,6 @@
 {
 	"name": "release-automations-example",
-	"version": "1.11.2",
+	"version": "1.11.3",
 	"main": "index.ts",
 	"scripts": {
 		"start": "expo start",
