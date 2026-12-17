@@ -1,6 +1,6 @@
 # Outcome of each fake EAS step: ok, fail, or fail-once (fails on the first attempt of a run)
 android-build=ok
-android-submit=ok
+android-submit=fail-once
 ios-build=ok
 ios-submit=ok
 # Seconds each production build takes
