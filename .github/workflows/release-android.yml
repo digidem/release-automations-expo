@@ -1,49 +1,45 @@
 # Summary:
 #
-# Creates a production build of the Android app from a release branch and distributes it.
+# Creates a production build of the Android app and distributes it.
 #
 # Triggers:
 #
-# - Manually, from the Actions tab. Pick the release branch (e.g. `release/v4.x`) in the
-#   "Use workflow from" dropdown.
+# - Called by `./release.yml` when a PR that releases Android is merged into a release branch.
 #
 # Effects:
 #
-# - Triggers a Release build on EAS
-# - Creates a release tag named `v${version}` on the release branch, unless it already exists.
-#   Release tags can't be moved, so re-releasing a version keeps the original tag.
-# - Waits for EAS build to complete, then:
-#   - Creates or updates the GitHub Release with the release notes and the APK downloaded from R2.
-#     If the APK can't be downloaded, the release goes ahead without it and the run ends with a
-#     red X. Re-run the failed job to attach it.
-#   - Submits the AAB to the Google Play Store production track via `eas submit`, if `submit` is checked
+# - Builds on EAS
+# - Submits the AAB to the Google Play Store production track via `eas submit`
+# - Creates a release tag named `v${version}` on the merge commit, once the Play Store accepts the
+#   upload. The tag marks the version as released for Android.
+# - Creates or updates the GitHub Release with the release notes and the APK downloaded from R2.
+#   If the APK can't be downloaded, the release goes ahead without it and the run ends with a
+#   red X. Re-run the failed job to attach it.
 name: Release Android
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      submit:
-        description: 'Submit to the Google Play Store'
+      version:
+        description: 'Release version, e.g. 4.0'
         required: true
-        default: true
-        type: boolean
+        type: string
 
 jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     outputs:
       build_id: ${{ steps.build.outputs.build_id }}
 
     steps:
-      - name: Check this is a release branch
-        if: ${{ !startsWith(github.ref_name, 'release/') }}
-        run: |
-          echo "::error::Run this workflow from a release branch, not $GITHUB_REF_NAME"
-          exit 1
-
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      # A re-run of an old failed run skips the plan job
+      - name: Check this version is the newest
+        run: ./scripts/check-android-version.sh ${{ inputs.version }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -60,65 +56,56 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
+
       - name: Build on EAS
         id: build
-        env:
-          EAS_PROJECT_URL: ${{ vars.EAS_PROJECT_URL }}
         run: |
-          build_id=$( eas build --platform android --profile production --json --non-interactive --no-wait | jq '.[0].id' --raw-output )
-          if [ -z "$build_id" ]; then
-            echo "Unable to get build ID"
-            exit 1
-          fi
-          echo "Build ID: $build_id"
+          build_id=$( eas build --platform android --profile production --json --non-interactive | jq -er '.[] | select(.status == "FINISHED").id' )
           echo "build_id=$build_id" >> $GITHUB_OUTPUT
-          echo ":rocket: Android release build: $EAS_PROJECT_URL/builds/$build_id" >> $GITHUB_STEP_SUMMARY
 
-  tag:
-    name: Create release tag
+  submit:
+    name: Submit to Play Store
     runs-on: ubuntu-latest
     needs: build
 
     steps:
-      - name: Create GitHub App Token
-        uses: actions/create-github-app-token@v1
-        id: app-token
-        with:
-          app-id: ${{ vars.RELEASE_BOT_APP_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
-
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Check this version is the newest
+        run: ./scripts/check-android-version.sh ${{ inputs.version }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          token: ${{ steps.app-token.outputs.token }}
+          node-version-file: '.nvmrc'
+          cache: 'npm'
 
-      - run: npm install --no-save semver
-        shell: bash
+      - name: Set up Expo and EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Extract release versions
-        id: version
-        run: |
-          release_version_short=$(node -e "const {version} = require('./package.json'); const semver = require('semver'); const parsed = semver.parse(version); console.log(parsed.minor + '.' + parsed.patch);")
-          echo "release_version_short=$release_version_short" >> $GITHUB_OUTPUT
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Tag release
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
+
+      - name: Submit to Google Play Store
         env:
-          TAG: v${{ steps.version.outputs.release_version_short }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          APP_VARIANT: production
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
-            echo "::notice::$TAG already exists, so this is a re-release. Leaving the tag where it is."
-            exit 0
-          fi
-          git config --global user.name 'awana-release-bot[bot]'
-          git config --global user.email '${{ vars.RELEASE_BOT_USER_ID }}+awana-release-bot[bot]@users.noreply.github.com'
-          git tag "$TAG"
-          git push origin "$TAG"
+          eas submit --platform android --profile production --id ${{ needs.build.outputs.build_id }} --non-interactive
 
   github-release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
-    needs: [build, tag]
-    timeout-minutes: 180
+    needs: submit
 
     steps:
       - name: Create GitHub App Token
@@ -132,53 +119,19 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
+      - name: Tag release
+        run: git push origin HEAD:refs/tags/v${{ inputs.version }}
 
-      - name: Set up Expo and EAS
-        uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Wait for EAS build to finish
-        env:
-          BUILD_ID: ${{ needs.build.outputs.build_id }}
-        run: |
-          echo "Waiting for EAS build $BUILD_ID to complete..."
-          while true; do
-            status=$(eas build:view "$BUILD_ID" --json | jq -r '.status')
-            echo "Build status: $status"
-            if [ "$status" = "FINISHED" ]; then
-              echo "Build finished successfully"
-              break
-            elif [ "$status" = "ERRORED" ] || [ "$status" = "CANCELED" ]; then
-              echo "Build failed with status: $status"
-              exit 1
-            fi
-            sleep 60
-          done
-
-      - name: Extract version from EAS build
-        id: eas_version
-        env:
-          BUILD_ID: ${{ needs.build.outputs.build_id }}
-        run: |
-          version=$(eas build:view "$BUILD_ID" --json | jq -r '.appVersion')
-          echo "version=$version" >> $GITHUB_OUTPUT
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
 
       - name: Download APK from R2
         id: apk
         continue-on-error: true
         env:
-          VERSION: ${{ steps.eas_version.outputs.version }}
+          VERSION: ${{ inputs.version }}
         run: |
           APK_URL="https://downloads.comapeo.app/android/release/comapeo-v${VERSION}.apk"
           echo "Downloading APK from $APK_URL"
@@ -191,23 +144,17 @@ jobs:
       - name: Read release notes
         id: release_notes
         env:
-          VERSION: ${{ steps.eas_version.outputs.version }}
+          VERSION: ${{ inputs.version }}
         run: |
           MINOR_VERSION=$(echo "$VERSION" | cut -d. -f1)
-          PATCH_VERSION=$(echo "$VERSION" | cut -d. -f2)
           NOTES_FILE="release-notes/closed-prs-v${MINOR_VERSION}.md"
           if [ -f "$NOTES_FILE" ]; then
             {
               echo "body<<RELEASE_NOTES_EOF"
-              if [ "$PATCH_VERSION" = "0" ]; then
-                cat "$NOTES_FILE"
-              else
-                # Hotfixes share the minor version's notes file, so show only what was added
-                # to it since the previous release.
-                PREVIOUS_TAG="v${MINOR_VERSION}.$((PATCH_VERSION - 1))"
-                git show "$PREVIOUS_TAG:$NOTES_FILE" > previous-notes.md
-                tail -n +$(($(wc -l < previous-notes.md) + 1)) "$NOTES_FILE"
-              fi
+              # Hotfixes share the minor version's notes file, so show only what was added since the last release
+              previous=$(git describe --tags --abbrev=0 --match "v$MINOR_VERSION.*" --exclude '*-app-store-*' HEAD^ 2>/dev/null || echo none)
+              skip=$(git show "$previous:$NOTES_FILE" 2>/dev/null | wc -l)
+              tail -n +$((skip + 1)) "$NOTES_FILE"
               echo "RELEASE_NOTES_EOF"
             } >> $GITHUB_OUTPUT
           else
@@ -217,7 +164,7 @@ jobs:
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          VERSION: ${{ steps.eas_version.outputs.version }}
+          VERSION: ${{ inputs.version }}
           RELEASE_BODY: ${{ steps.release_notes.outputs.body }}
           APK_DOWNLOADED: ${{ steps.apk.outcome == 'success' }}
         run: |
@@ -233,41 +180,8 @@ jobs:
           fi
 
       # Fails the run (red X, and GitHub's failed-workflow email) only after the release is created.
-      # Play Store submission is a separate job, so it is not affected.
       - name: Report missing APK
         if: steps.apk.outcome == 'failure'
         run: |
           echo "::error::The GitHub Release has no APK. Re-run the failed job to attach it."
           exit 1
-
-  submit:
-    name: Submit to Play Store
-    runs-on: ubuntu-latest
-    if: inputs.submit
-    needs: build
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
-
-      - name: Set up Expo and EAS
-        uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Submit to Google Play Store
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          APP_VARIANT: production
-        run: |
-          eas submit --platform android --profile production --id ${{ needs.build.outputs.build_id }} --non-interactive

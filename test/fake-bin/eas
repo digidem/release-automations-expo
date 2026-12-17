@@ -1,0 +1,55 @@
+#!/bin/bash
+# Stands in for the EAS CLI so that release workflows can be tested without paying for builds.
+set -euo pipefail
+
+command=$1
+shift
+platform='' id='' wait=true
+while [ $# -gt 0 ]; do
+  case $1 in
+    --platform) platform=$2; shift ;;
+    --id) id=$2; shift ;;
+    --no-wait) wait=false ;;
+  esac
+  shift
+done
+
+setting() { sed -n "s/^$1=//p" "$(dirname "$0")/../scenario"; }
+
+fail_if_set() {
+  outcome=$(setting "$1")
+  if [ "$outcome" = fail ] || { [ "$outcome" = fail-once ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; }; then
+    echo "FAKE EAS: $1 failed ($outcome)" >&2
+    exit 1
+  fi
+}
+
+case $command in
+  build)
+    [ "$platform" = all ] && platforms='android ios' || platforms=$platform
+    builds='[]'
+    for p in $platforms; do
+      number=$(date +%s)
+      build_id="fake-$p-$number"
+      echo "FAKE EAS: started build $build_id from $(git rev-parse --short HEAD)" >&2
+      status=NEW
+      if $wait; then
+        sleep "$(setting build-seconds)"
+        fail_if_set "$p-build"
+        status=FINISHED
+      fi
+      builds=$(jq -c --arg id "$build_id" --arg p "${p^^}" --arg s "$status" --arg n "$number" \
+        '. + [{id: $id, platform: $p, status: $s, appBuildVersion: $n}]' <<< "$builds")
+    done
+    echo "$builds"
+    ;;
+  submit)
+    echo "FAKE EAS: submitting $id to $platform store"
+    fail_if_set "$platform-submit"
+    echo "FAKE EAS: accepted $id"
+    ;;
+  *)
+    echo "FAKE EAS: unsupported command $command" >&2
+    exit 1
+    ;;
+esac

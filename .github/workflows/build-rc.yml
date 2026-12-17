@@ -8,13 +8,15 @@
 #   Hotfix PRs don't build when they open, because nothing has been cherry-picked yet.
 # - Commenting on a PR that targets a base branch that matches `release/**` with the command specified
 #   as a repository variable called `BUILD_COMMENT_TRIGGER` (or `/build-rc` if not specified).
+#   Follow it with `ios` or `android` to build only that platform.
 #
 # Effects:
 #
-# - Triggers Android and iOS (ad hoc) Release Candidate builds on EAS
-# - Creates a comment on the Release Candidate PR with links to both EAS builds.
-# - When triggered by a comment, adds the PRs cherry-picked since the last build to the release notes
-#   on the RC branch, so merging the RC PR brings them into the release branch.
+# - Triggers Android and iOS (ad hoc) Release Candidate builds on EAS. A build fix PR only builds the
+#   platform named in its branch, e.g. `build-fix/v4.0/ios/some-fix`.
+# - Creates a comment on the PR with links to the EAS builds.
+# - When triggered by a comment on a Release Candidate PR, adds the PRs cherry-picked since the last
+#   build to the release notes on the RC branch, so merging the RC PR brings them into the release branch.
 name: Build Release Candidate
 
 on:
@@ -36,18 +38,21 @@ on:
         description: 'SHA of head commit of pull request'
         required: true
         type: string
+      head_ref:
+        description: 'Head branch of pull request'
+        required: true
+        type: string
 
 jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    if: ${{ github.event_name != 'pull_request' || endsWith(github.head_ref, '.0') }}
+    if: ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'rc/') && endsWith(github.head_ref, '.0')) }}
     env:
       # When this is run from a comment, we need to manually pass the build sha
       BUILD_SHA: ${{ inputs.build_sha || github.sha }}
     outputs:
-      android_build_url: ${{ steps.build.outputs.android_build_url }}
-      ios_build_url: ${{ steps.build.outputs.ios_build_url }}
+      build_links: ${{ steps.build.outputs.build_links }}
       build_sha: ${{ env.BUILD_SHA }}
       # RCs are built from the potential merge commit of the PR, but we
       # reference the PR head commit in the comment so we know which commits are
@@ -75,22 +80,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
+
       - name: Build on EAS
         id: build
         env:
           EAS_PROJECT_URL: ${{ vars.EAS_PROJECT_URL }}
+          HEAD_REF: ${{ inputs.head_ref }}
+          COMMENT: ${{ github.event.comment.body }}
+          TRIGGER: ${{ vars.BUILD_COMMENT_TRIGGER || '/build-rc' }}
         run: |
-          builds=$( eas build --platform all --profile release-candidate --json --non-interactive --no-wait )
-          android_id=$( echo "$builds" | jq -r '.[] | select(.platform == "ANDROID") | .id' )
-          ios_id=$( echo "$builds" | jq -r '.[] | select(.platform == "IOS") | .id' )
-          if [ -z "$android_id" ] || [ -z "$ios_id" ]; then
-            echo "Unable to get build IDs"
-            exit 1
-          fi
-          echo "Android build ID: $android_id"
-          echo "iOS build ID: $ios_id"
-          echo "android_build_url=$EAS_PROJECT_URL/builds/$android_id" >> $GITHUB_OUTPUT
-          echo "ios_build_url=$EAS_PROJECT_URL/builds/$ios_id" >> $GITHUB_OUTPUT
+          platform=all
+          if [[ $HEAD_REF =~ ^build-fix/[^/]+/(ios|android)/ ]]; then platform=${BASH_REMATCH[1]}; fi
+          if [[ ${COMMENT,,} =~ "${TRIGGER,,}"[[:blank:]]+(ios|android)([^a-z]|$) ]]; then platform=${BASH_REMATCH[1]}; fi
+          builds=$( eas build --platform $platform --profile release-candidate --json --non-interactive --no-wait )
+          {
+            echo "build_links<<EOF"
+            echo "$builds" | jq -r --arg url "$EAS_PROJECT_URL" '.[] | "- \({ANDROID: "Android", IOS: "iOS"}[.platform]): \($url)/builds/\(.id)"'
+            echo "EOF"
+          } >> $GITHUB_OUTPUT
 
   comment:
     name: Comment
@@ -112,8 +121,7 @@ jobs:
           COMMENT_BODY: |
             :construction: Release candidate builds based on ${{ needs.build.outputs.build_sha }} (potential merge of ${{ needs.build.outputs.pr_head_sha }}):
 
-            - Android: ${{ needs.build.outputs.android_build_url }}
-            - iOS: ${{ needs.build.outputs.ios_build_url }}
+            ${{ needs.build.outputs.build_links }}
 
         run: |
           gh pr comment $PR_NUMBER --body "$COMMENT_BODY" --repo "$GITHUB_REPOSITORY"
@@ -121,8 +129,7 @@ jobs:
   release-notes:
     name: Add cherry-picks to release notes
     runs-on: ubuntu-latest
-    # A called workflow sees the caller's event, so a comment-triggered run is `issue_comment`, never `workflow_call`.
-    if: ${{ github.event_name != 'pull_request' }}
+    if: startsWith(inputs.head_ref, 'rc/')
 
     steps:
       - name: Create GitHub App Token
@@ -132,19 +139,10 @@ jobs:
           app-id: ${{ vars.RELEASE_BOT_APP_ID }}
           private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
 
-      - name: Get RC branch
-        id: rc
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PR_NUMBER: ${{ inputs.pr_number }}
-        run: |
-          branch=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)
-          echo "branch=$branch" >> $GITHUB_OUTPUT
-
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.rc.outputs.branch }}
+          ref: ${{ inputs.head_ref }}
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Setup Node.js
@@ -156,7 +154,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
-          RC_BRANCH: ${{ steps.rc.outputs.branch }}
+          RC_BRANCH: ${{ inputs.head_ref }}
           BUILD_COMMENT_TRIGGER: ${{ vars.BUILD_COMMENT_TRIGGER || '/build-rc' }}
         run: |
           ./scripts/generate-cherry-pick-release-notes.sh
