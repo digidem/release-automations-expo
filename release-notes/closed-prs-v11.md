@@ -22,3 +22,7 @@ PR #91: ci: release on merge, with single-platform build fixes
 ## Closed Prs cherry picked onto RC created on 2026-12-17 17:14:40 EST
 
 PR #91: ci: release on merge, with single-platform build fixes
+
+## Closed Prs cherry picked onto RC created on 2026-12-17 17:34:53 EST
+
+PR #96: test: iOS build fix for v11.0
