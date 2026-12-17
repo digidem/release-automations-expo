@@ -56,6 +56,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
+
       - name: Build on EAS
         id: build
         run: |
@@ -89,6 +92,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
+
       - name: Submit to Google Play Store
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -117,6 +123,9 @@ jobs:
 
       - name: Tag release
         run: git push origin HEAD:refs/tags/v${{ inputs.version }}
+
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
 
       - name: Download APK from R2
         id: apk

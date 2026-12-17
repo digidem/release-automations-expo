@@ -62,6 +62,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
+
       - name: Build on EAS
         id: build
         run: |
@@ -91,6 +94,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Use fake EAS
+        run: echo "$PWD/test/fake-bin" >> $GITHUB_PATH
 
       - name: Submit to App Store Connect
         env:
