@@ -18,3 +18,7 @@ PR #89: fix: update to match comapeo
 PR #90: chore: upgrade to expo sdk 58
 
 PR #91: ci: release on merge, with single-platform build fixes
+
+## Closed Prs cherry picked onto RC created on 2026-12-17 17:14:40 EST
+
+PR #91: ci: release on merge, with single-platform build fixes
