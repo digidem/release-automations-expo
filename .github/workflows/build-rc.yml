@@ -15,8 +15,6 @@
 # - Triggers Android and iOS (ad hoc) Release Candidate builds on EAS. A build fix PR only builds the
 #   platform named in its branch, e.g. `build-fix/v4.0/ios/some-fix`.
 # - Creates a comment on the PR with links to the EAS builds.
-# - When triggered by a comment on a Release Candidate PR, adds the PRs cherry-picked since the last
-#   build to the release notes on the RC branch, so merging the RC PR brings them into the release branch.
 name: Build Release Candidate
 
 on:
@@ -97,7 +95,7 @@ jobs:
           builds=$( eas build --platform $platform --profile release-candidate --json --non-interactive --no-wait )
           {
             echo "build_links<<EOF"
-            echo "$builds" | jq -r --arg url "$EAS_PROJECT_URL" '.[] | "- \({ANDROID: "Android", IOS: "iOS"}[.platform]): \($url)/builds/\(.id)"'
+            echo "$builds" | jq -er --arg url "$EAS_PROJECT_URL" '.[] | "- \({ANDROID: "Android", IOS: "iOS"}[.platform]): \($url)/builds/\(.id)"'
             echo "EOF"
           } >> $GITHUB_OUTPUT
 
@@ -125,50 +123,3 @@ jobs:
 
         run: |
           gh pr comment $PR_NUMBER --body "$COMMENT_BODY" --repo "$GITHUB_REPOSITORY"
-
-  release-notes:
-    name: Add cherry-picks to release notes
-    runs-on: ubuntu-latest
-    if: startsWith(inputs.head_ref, 'rc/')
-
-    steps:
-      - name: Create GitHub App Token
-        uses: actions/create-github-app-token@v1
-        id: app-token
-        with:
-          app-id: ${{ vars.RELEASE_BOT_APP_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.head_ref }}
-          token: ${{ steps.app-token.outputs.token }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-
-      - name: Generate cherry pick release notes
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PR_NUMBER: ${{ inputs.pr_number }}
-          RC_BRANCH: ${{ inputs.head_ref }}
-          BUILD_COMMENT_TRIGGER: ${{ vars.BUILD_COMMENT_TRIGGER || '/build-rc' }}
-        run: |
-          ./scripts/generate-cherry-pick-release-notes.sh
-
-          # Format the release notes
-          npx prettier --write release-notes/**/*.md
-
-          git add release-notes/
-          if git diff --cached --quiet; then
-            echo "No cherry-picked PRs since the last build."
-            exit 0
-          fi
-
-          git config --global user.name 'awana-release-bot[bot]'
-          git config --global user.email '${{ vars.RELEASE_BOT_USER_ID }}+awana-release-bot[bot]@users.noreply.github.com'
-          git commit -m "docs: add cherry pick commits to release notes"
-          git push origin "$RC_BRANCH"
