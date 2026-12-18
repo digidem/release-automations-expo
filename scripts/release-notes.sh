@@ -14,15 +14,17 @@ else
   if [ -f "$notes_file" ]; then cat "$notes_file"; fi
 fi
 
-changes=$(git log --reverse --no-merges --format='%an%x09%s' "$previous..HEAD" | grep -v '^awana-release-bot' | cut -f2- || true)
+changes=$(git log --reverse --no-merges --format='%an%x09%s' "$previous..HEAD" | { grep -v '^awana-release-bot' || true; } | cut -f2-)
 if [ -z "$changes" ]; then exit; fi
 
 echo
 echo "$heading"
 while read -r subject; do
   echo
-  [[ $subject =~ \(#([0-9]+)\)$ ]] && gh pr view "${BASH_REMATCH[1]}" --json number,title,closingIssuesReferences --jq '
+  if ! { [[ $subject =~ \(#([0-9]+)\)$ ]] && gh pr view "${BASH_REMATCH[1]}" --json number,title,closingIssuesReferences --jq '
     "PR #\(.number): \(.title)",
     (.closingIssuesReferences[] | "[closed #\(.number)](\(.url))")
-  ' < /dev/null || echo "$subject"
+  ' < /dev/null; }; then
+    echo "$subject"
+  fi
 done <<< "$changes"
