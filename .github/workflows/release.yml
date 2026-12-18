@@ -13,7 +13,8 @@
 #   - `build-fix/v<version>/<ios|android|all>/<description>`: only the named platform(s)
 # - Runs `./release-android.yml` and/or `./release-ios.yml`
 #
-# To retry without changing any code, use "Re-run failed jobs", which reuses finished builds.
+# To retry without changing any code, re-run the failed job, which reuses a finished build. This is
+# refused once anything else has been merged into the release branch (see `scripts/check-rerun.sh`).
 name: Release
 
 on:
@@ -24,7 +25,8 @@ on:
       - 'release/**'
 
 concurrency:
-  group: release-${{ github.base_ref }}
+  # One queue for all release branches, so that two can't pass the Android version check at once
+  group: release
   queue: max
 
 jobs:
