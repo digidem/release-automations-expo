@@ -5,3 +5,4 @@ ios-build=ok
 ios-submit=ok
 # Seconds each production build takes
 build-seconds=20
+# checked by the v11.4 test
