@@ -63,6 +63,7 @@ jobs:
         with:
           ref: ${{ env.BUILD_SHA }}
 
+      # Not ./.github/setup-eas, because this checks out release branches that may not have it
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
