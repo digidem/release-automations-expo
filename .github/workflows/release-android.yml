@@ -141,39 +141,24 @@ jobs:
             exit 1
           fi
 
-      - name: Read release notes
-        id: release_notes
+      - name: Write release notes
         env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          MINOR_VERSION=$(echo "$VERSION" | cut -d. -f1)
-          NOTES_FILE="release-notes/closed-prs-v${MINOR_VERSION}.md"
-          if [ -f "$NOTES_FILE" ]; then
-            {
-              echo "body<<RELEASE_NOTES_EOF"
-              # Hotfixes share the minor version's notes file, so show only what was added since the last release
-              previous=$(git describe --tags --abbrev=0 --match "v$MINOR_VERSION.*" --exclude '*-app-store-*' HEAD^ 2>/dev/null || echo none)
-              skip=$(git show "$previous:$NOTES_FILE" 2>/dev/null | wc -l)
-              tail -n +$((skip + 1)) "$NOTES_FILE"
-              echo "RELEASE_NOTES_EOF"
-            } >> $GITHUB_OUTPUT
-          else
-            echo "body=No release notes found." >> $GITHUB_OUTPUT
-          fi
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: ./scripts/release-notes.sh ${{ inputs.version }} > "$RUNNER_TEMP/notes.md"
 
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ inputs.version }}
-          RELEASE_BODY: ${{ steps.release_notes.outputs.body }}
           APK_DOWNLOADED: ${{ steps.apk.outcome == 'success' }}
         run: |
           if gh release view "v${VERSION}" > /dev/null 2>&1; then
-            gh release edit "v${VERSION}" --notes "$RELEASE_BODY"
+            gh release edit "v${VERSION}" --notes-file "$RUNNER_TEMP/notes.md"
           else
             gh release create "v${VERSION}" \
               --title "CoMapeo v${VERSION}" \
-              --notes "$RELEASE_BODY"
+              --notes-file "$RUNNER_TEMP/notes.md"
           fi
           if [ "$APK_DOWNLOADED" = "true" ]; then
             gh release upload "v${VERSION}" "comapeo-v${VERSION}.apk#CoMapeo Android APK" --clobber
